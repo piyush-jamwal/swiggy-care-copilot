@@ -15,3 +15,17 @@ K-Means was fitted on the standardised customer table (1,048 customers) with `ra
 | 6 | 260.36 | 0.4918 |
 
 We chose K=3 after comparing inertia and silhouette score for K=2 to 6. K=3 has the highest silhouette score (0.70), so its clusters are the best separated. Inertia falls by 1,008 from K=2 to K=3 but by only 103 from K=3 to K=4, so the elbow is at K=3. K=6 has the lowest inertia (260.36), but inertia tends to fall as K grows, and its silhouette score is the lowest (0.49).
+
+### Segment profiles
+
+The first three averages are per customer. The refund rate is per order, using all 4,000 orders.
+
+| Segment | Name | Customers | Orders in last 90 days | Average order value (INR) | Tenure (days) | Refund rate (%) |
+|---|---|---|---|---|---|---|
+| 0 | New Customers | 366 | 2.22 | 325.95 | 60.99 | 11.41 |
+| 1 | Loyal Regulars | 412 | 14.00 | 278.58 | 704.57 | 9.90 |
+| 2 | Big Spenders | 270 | 5.12 | 740.00 | 510.99 | 12.78 |
+
+- **New Customers** joined about two months ago and have ordered only about twice.
+- **Loyal Regulars** order most often, have the longest tenure and have the lowest refund rate.
+- **Big Spenders** spend more than twice as much per order as the other groups and have the highest refund rate.
