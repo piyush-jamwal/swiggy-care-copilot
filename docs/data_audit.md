@@ -113,4 +113,48 @@ ordinary expensive orders, and the system must also handle such orders in use.
 
 ## 3. Feature engineering choices
 
-_To be completed in Part A task 6 (`build_features`)._
+Done by `build_features(df)` in `src/features.py`, which writes
+`data/processed/orders_features.csv` with 4,000 rows, 40 columns and no missing
+values.
+
+| Group | Columns |
+|---|---|
+| Date-time | `order_month`, `order_dayofweek` (Monday = 0, Sunday = 6), `is_weekend` |
+| Derived | `delay_min`, `delay_ratio`, `value_per_item` |
+| Binned | `distance_band` |
+| Ordinal | `membership_level_code` |
+| One-hot (14 columns) | `city_tier`, `cuisine_category`, `payment_mode`, `weather` |
+
+`order_id`, `customer_id` and `refund_requested` are kept for later joins and for
+the target.
+
+**Distance bands.** The bin edges are 0, 2, 5, 8 and infinity (km). Each band
+includes its upper edge.
+
+| Band | Range (km) | Orders |
+|---|---|---|
+| very_near | above 0, up to 2 | 758 |
+| near | above 2, up to 5 | 2,065 |
+| medium | above 5, up to 8 | 898 |
+| far | above 8 | 279 |
+
+Distances in the data run from 0.4 to 14.0 km, so every row lands in a band. The
+last band is open-ended so that longer distances in new orders also land in a band.
+
+**Membership code.** The mapping is Basic = 0, Silver = 1, Gold = 2 (677, 1,107 and
+2,216 orders). An alphabetical encoding would give Basic = 0, Gold = 1, Silver = 2,
+which places Gold below Silver. A model would then read Silver as the highest level,
+although Gold members order the most.
+
+**One-hot columns.** These four columns have no natural order, so each value gets
+its own 0/1 column. The values are listed explicitly in the code so that a single
+order produces the same columns as the full table.
+
+**Why scaling is not done here.** Scaling uses the mean and standard deviation of
+the data it is fitted on. Fitting it on all rows would let information from the test
+set reach the model, so in Part B the scaler is fitted on the training part only.
+
+**Known simplification.** The medians and the IQR fence in cleaning (Part A), and the
+customer segments (Part B), are computed on all rows, including rows that later
+become the test set. This is by design in the brief, and it means the test set is not
+completely unseen by those steps.
