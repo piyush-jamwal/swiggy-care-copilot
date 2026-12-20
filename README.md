@@ -15,6 +15,9 @@
 | Python | 3.12.7 |
 | NumPy | 2.5.5 |
 | pandas | 3.1.2 |
+| scikit-learn | 1.10.0 |
+| XGBoost | 3.4.1 |
+| joblib | 1.6.0 |
 
 The brief's reference run used pandas 3.1.1. With pandas 3.1.2 the generated data
 matches every reference count in the brief: `orders.csv` has 4,080 rows and 21
