@@ -76,7 +76,40 @@ against a 75th percentile of 430 INR (the injected outliers), and
 
 ## 2. Cleaning choices
 
-_To be completed in Part A task 5 (`clean_orders`)._
+Done by `clean_orders(df)` in `src/data.py`, which writes
+`data/processed/orders_clean.csv`. The raw file is never changed.
+
+| Step | Choice | Result |
+|---|---|---|
+| Duplicates | Remove exact duplicate rows, keep the first | 4,080 rows become 4,000 |
+| `order_date` | Convert to datetime with the format `%d-%m-%Y` | 2026-01-01 to 2026-06-30 |
+| `restaurant_rating` | Fill 165 missing values with the median | 4.1 |
+| `customer_age` | Fill 189 missing values with the median | 41 |
+| `order_value_inr` | Flag IQR outliers in `is_high_value_order` | 410 orders flagged |
+
+The cleaned table has 4,000 rows and 22 columns, no missing values and no
+duplicate `order_id`.
+
+**Duplicates.** The 80 repeated rows match another row in every column, including
+`order_id`, so they are the same order recorded twice. Keeping them would count
+those orders twice.
+
+**Dates.** An explicit format is used because a date such as 03-04-2026 could be
+read as 3 April or 4 March.
+
+**Missing `restaurant_rating`: median (4.1).** Ratings have a slight left tail
+(skewness -0.14) and 12 unusually low values, which affect the median less than
+the mean (4.08). The data has no restaurant identifier, so a median per restaurant
+is not possible.
+
+**Missing `customer_age`: median (41).** Age is almost symmetric (skewness -0.01),
+so the mean (40.87) and median nearly agree. The median is used because it is a
+whole-number age, like the other values in the column.
+
+**High order values: flagged, not deleted.** The IQR fences are INR -31 and INR
+705, and 410 orders (10.25 percent) are above the upper fence. Only 8 of them are
+injected extreme values. Deleting all 410 would be wrong here because most are
+ordinary expensive orders, and the system must also handle such orders in use.
 
 ## 3. Feature engineering choices
 

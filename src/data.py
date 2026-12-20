@@ -1,8 +1,10 @@
 """Part A - reading, auditing and cleaning orders and tickets."""
+
 import pandas as pd
 
 RAW_ORDERS_PATH = "data/raw/orders.csv"
 RAW_TICKETS_PATH = "data/raw/tickets.csv"
+CLEAN_ORDERS_PATH = "data/processed/orders_clean.csv"
 
 
 def read_orders(path=RAW_ORDERS_PATH):
@@ -36,17 +38,34 @@ def audit_orders(df):
 
 def to_markdown_table(df, float_digits=2):
     """Render a DataFrame as a Markdown table (index becomes the first column)."""
+
     def fmt(v):
         if isinstance(v, float):
             return f"{v:.{float_digits}f}"
         return str(v)
 
     header = [str(df.index.name or "")] + [str(c) for c in df.columns]
-    lines = ["| " + " | ".join(header) + " |",
-             "|" + "---|" * len(header)]
+    lines = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
     for idx, row in df.iterrows():
         lines.append("| " + " | ".join([str(idx)] + [fmt(v) for v in row]) + " |")
     return "\n".join(lines)
+
+
+def clean_orders(df):
+    """Remove duplicates, parse dates, fill missing values, flag high-value orders."""
+    df = df.drop_duplicates(keep="first").reset_index(drop=True)
+    df["order_date"] = pd.to_datetime(df["order_date"], format="%d-%m-%Y")
+
+    df["restaurant_rating"] = df["restaurant_rating"].fillna(
+        df["restaurant_rating"].median()
+    )
+    df["customer_age"] = df["customer_age"].fillna(df["customer_age"].median())
+    Q1 = df["order_value_inr"].quantile(0.25)
+    Q3 = df["order_value_inr"].quantile(0.75)
+    iqr = Q3 - Q1
+    outlier = Q3 + 1.5 * iqr
+    df["is_high_value_order"] = df["order_value_inr"] > outlier
+    return df
 
 
 def audit_to_markdown(audit):
@@ -54,24 +73,29 @@ def audit_to_markdown(audit):
     rows, cols = audit["shape"]
     columns = pd.DataFrame({"dtype": audit["dtypes"], "missing": audit["missing"]})
     columns.index.name = "column"
-    return "\n".join([
-        "### Shape",
-        "",
-        f"{rows:,} rows x {cols} columns.",
-        "",
-        "### Fully duplicated rows",
-        "",
-        f"{audit['n_duplicates']} rows are exact duplicates of an earlier row.",
-        "",
-        "### Data types and missing values per column",
-        "",
-        to_markdown_table(columns),
-        "",
-        "### Numeric summary (`df.describe()`)",
-        "",
-        to_markdown_table(audit["describe"].T.rename_axis("column")),
-    ])
+    return "\n".join(
+        [
+            "### Shape",
+            "",
+            f"{rows:,} rows x {cols} columns.",
+            "",
+            "### Fully duplicated rows",
+            "",
+            f"{audit['n_duplicates']} rows are exact duplicates of an earlier row.",
+            "",
+            "### Data types and missing values per column",
+            "",
+            to_markdown_table(columns),
+            "",
+            "### Numeric summary (`df.describe()`)",
+            "",
+            to_markdown_table(audit["describe"].T.rename_axis("column")),
+        ]
+    )
 
 
 if __name__ == "__main__":
-    print(audit_to_markdown(audit_orders(read_orders())))
+    clean = clean_orders(read_orders())
+    clean.to_csv(CLEAN_ORDERS_PATH, index=False)
+    print(clean.shape, clean.isna().sum().sum())
+    # print(audit_to_markdown(audit_orders(read_orders())))
