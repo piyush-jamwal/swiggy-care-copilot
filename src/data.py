@@ -63,8 +63,8 @@ def clean_orders(df):
     Q1 = df["order_value_inr"].quantile(0.25)
     Q3 = df["order_value_inr"].quantile(0.75)
     iqr = Q3 - Q1
-    outlier = Q3 + 1.5 * iqr
-    df["is_high_value_order"] = df["order_value_inr"] > outlier
+    upper_fence = Q3 + 1.5 * iqr
+    df["is_high_value_order"] = df["order_value_inr"] > upper_fence
     return df
 
 
