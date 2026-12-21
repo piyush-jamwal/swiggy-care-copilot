@@ -15,6 +15,7 @@ from sklearn.preprocessing import StandardScaler
 import pandas as pd
 from sklearn.model_selection import train_test_split
 from sklearn.ensemble import RandomForestClassifier
+from sklearn.inspection import permutation_importance
 from sklearn.model_selection import StratifiedKFold, cross_val_score
 from xgboost import XGBClassifier
 from src.segments import MODEL_DATA_PATH
@@ -151,6 +152,68 @@ def tune_xgboost(X_train, y_train):
     return search.fit(X_train, y_train)
 
 
+FP_COST = 15
+FN_COST = 120
+
+
+def threshold_table(model, X_test, y_test, thresholds=(0.2, 0.3, 0.4, 0.5)):
+    """Confusion counts, precision, recall, F1 and cost at each threshold."""
+    proba = model.predict_proba(X_test)[:, 1]
+    rows = []
+    for t in thresholds:
+        pred = (proba >= t).astype(int)
+        tn, fp, fn, tp = confusion_matrix(y_test, pred).ravel()
+        rows.append(
+            {
+                "threshold": t,
+                "TN": tn,
+                "FP": fp,
+                "FN": fn,
+                "TP": tp,
+                "precision": precision_score(y_test, pred, zero_division=0),
+                "recall": recall_score(y_test, pred),
+                "f1": f1_score(y_test, pred),
+                "cost_inr": fp * FP_COST + fn * FN_COST,
+            }
+        )
+    return pd.DataFrame(rows).set_index("threshold")
+
+
+def compare_l1_l2(X_train, y_train, X_test, y_test):
+    """L2 vs L1 logistic regression (solver "saga", same strength alpha=1.0).
+
+    Returns a summary table and the features whose L1 coefficient is exactly 0.
+    """
+    rows, coefs = [], {}
+    for name, l1_ratio in [("L2", 0.0), ("L1", 1.0)]:
+        model = make_pipeline(
+            StandardScaler(),
+            LogisticRegression(l1_ratio=l1_ratio, solver="saga",
+                               max_iter=5000, random_state=42),
+        ).fit(X_train, y_train)
+        coefs[name] = pd.Series(model[-1].coef_[0], index=X_train.columns)
+        rows.append({
+            "penalty": name,
+            "zero_coefficients": int((coefs[name] == 0).sum()),
+            **test_metrics(model, X_test, y_test),
+        })
+    removed = list(coefs["L1"][coefs["L1"] == 0].index)
+    return pd.DataFrame(rows).set_index("penalty"), removed
+
+
+def importance_table(forest, X_test, y_test, top=10):
+    """Top features by impurity importance, with permutation importance on test."""
+    impurity = pd.Series(forest.feature_importances_, index=X_test.columns)
+    perm = permutation_importance(forest, X_test, y_test, scoring="roc_auc",
+                                  n_repeats=10, random_state=42, n_jobs=-1)
+    table = pd.DataFrame({
+        "impurity": impurity,
+        "permutation_mean": perm.importances_mean,
+        "permutation_std": perm.importances_std,
+    }, index=X_test.columns)
+    return table.sort_values("impurity", ascending=False).head(top)
+
+
 if __name__ == "__main__":
     orders = pd.read_csv(MODEL_DATA_PATH)
     X, y = make_xy(orders)
@@ -168,9 +231,20 @@ if __name__ == "__main__":
     print("random forest OOB score:", round(forest.oob_score_, 4))
     models = {"logistic": logistic, "random_forest": forest, "xgboost": xgboost}
     print(compare_models(models, X_train, y_train, X_test, y_test).round(4).to_string())
+    forest_search = tune_forest(X_train, y_train)
+    xgb_search = tune_xgboost(X_train, y_train)
     for name, search in [
-        ("forest", tune_forest(X_train, y_train)),
-        ("xgboost", tune_xgboost(X_train, y_train)),
+        ("forest", forest_search),
+        ("xgboost", xgb_search),
     ]:
         print(name, search.best_params_, round(search.best_score_, 4))
         print(test_metrics(search.best_estimator_, X_test, y_test))
+    champion = xgb_search.best_estimator_
+    print(threshold_table(champion, X_test, y_test).round(4).to_string())
+
+    l1_l2, removed = compare_l1_l2(X_train, y_train, X_test, y_test)
+    print(l1_l2.round(4).to_string())
+    print("L1 removes:", removed)
+    best_forest = forest_search.best_estimator_
+    print("tuned forest OOB score:", round(best_forest.oob_score_, 4))
+    print(importance_table(best_forest, X_test, y_test).round(4).to_string())

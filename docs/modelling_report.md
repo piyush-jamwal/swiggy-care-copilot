@@ -106,3 +106,54 @@ Test metrics of each `best_estimator_` (threshold 0.5):
 | Tuned XGBoost | 0.9138 | 1.0000 | 0.1882 | 0.3168 | 0.7908 |
 
 **Champion: tuned XGBoost.** It has the highest CV ROC AUC (0.7722), above the tuned random forest (0.7656) and untuned logistic regression (0.7636). We chose it by CV score, not test score, so the test set stays a fair final check. Both best settings limit the trees (shallow depth, larger leaves, small learning rate), which cut the overfitting gap to under 0.08.
+
+## 6. Choosing the threshold by cost
+
+Champion: tuned XGBoost. An order is flagged as risky when its refund probability is at least the threshold. A false positive costs INR 15 (an agent checks an order that was fine), and a false negative costs INR 120 (a refund we did not prevent).
+
+| Threshold | TN | FP | FN | TP | Precision | Recall | F1 | Cost (INR) |
+|---|---|---|---|---|---|---|---|---|
+| 0.2 | 654 | 61 | 47 | 38 | 0.3838 | 0.4471 | 0.4130 | **6,555** |
+| 0.3 | 700 | 15 | 60 | 25 | 0.6250 | 0.2941 | 0.4000 | 7,425 |
+| 0.4 | 714 | 1 | 67 | 18 | 0.9474 | 0.2118 | 0.3462 | 8,055 |
+| 0.5 | 715 | 0 | 69 | 16 | 1.0000 | 0.1882 | 0.3168 | 8,280 |
+
+**0.2 is the cheapest, so `RISK_THRESHOLD = 0.2` in `src/predict.py`.** Compared with 0.5, it adds 61 false alarms (61 × 15 = INR 915) but avoids 22 missed refunds (22 × 120 = INR 2,640), saving INR 1,725. A miss costs eight times as much as a false alarm, so catching more refunds is worth the extra checks.
+
+**Limitation:** we chose the threshold using the same 800 test orders we report it on, so its cost is slightly optimistic; a separate validation set or cross-validated predictions would give a fairer estimate.
+
+## 7. Regularisation and feature importance
+
+### L2 vs L1 logistic regression
+
+Both use `solver="saga"` with the same strength (`alpha=1.0`), inside a pipeline with `StandardScaler`. (In scikit-learn 1.10, `l1_ratio=0` gives L2 and `l1_ratio=1` gives L1; `liblinear` is deprecated.)
+
+| Penalty | Zero coefficients | Accuracy | Precision | Recall | F1 | ROC AUC |
+|---|---|---|---|---|---|---|
+| L2 | 0 | 0.9138 | 0.9000 | 0.2118 | 0.3429 | 0.7902 |
+| L1 | 8 | 0.9138 | 0.9000 | 0.2118 | 0.3429 | 0.7917 |
+
+L1 sets 8 of 36 coefficients to exactly zero, removing `delivery_distance_km`, `promised_eta_min`, `value_per_item`, `cuisine_category_North Indian`, `payment_mode_Card`, `payment_mode_Wallet`, `segment_1` and `segment_2`. Test performance is unchanged, so these features add nothing the others don't already provide. L2 only shrinks coefficients and never sets them to zero.
+
+### Random forest importance
+
+Tuned random forest (`max_depth=5`, `min_samples_leaf=5`, `n_estimators=100`). Out-of-bag score: **0.9041** (accuracy).
+
+Top 10 features by impurity importance, with permutation importance on the test set (`scoring="roc_auc"`, 10 repeats):
+
+| Feature | Impurity importance | Permutation importance (mean) | Permutation std |
+|---|---|---|---|
+| delay_min | 0.2549 | 0.0297 | 0.0161 |
+| delay_ratio | 0.2152 | 0.0443 | 0.0170 |
+| actual_delivery_min | 0.2142 | 0.0119 | 0.0065 |
+| restaurant_rating | 0.0412 | 0.0196 | 0.0092 |
+| delivery_distance_km | 0.0359 | −0.0008 | 0.0043 |
+| order_hour | 0.0332 | −0.0031 | 0.0049 |
+| promised_eta_min | 0.0290 | −0.0032 | 0.0023 |
+| value_per_item | 0.0210 | −0.0009 | 0.0030 |
+| order_value_inr | 0.0203 | −0.0018 | 0.0033 |
+| customer_tenure_days | 0.0186 | 0.0015 | 0.0012 |
+
+**No real signal:** `delivery_distance_km`, `order_hour`, `promised_eta_min`, `value_per_item` and `order_value_inr` have permutation importance at or below zero, so shuffling them does not hurt test ROC AUC. `customer_tenure_days` (0.0015) is barely above zero. Their impurity importance comes from the trees splitting on many-valued numeric columns, not from real predictive power.
+
+**Business sense:** refunds are driven by late delivery (`delay_min`, `delay_ratio`, `actual_delivery_min`) and poor food quality (`restaurant_rating`), which matches what customers complain about. How far, how expensive or when the order was placed matters little once we know whether it arrived late.
