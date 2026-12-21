@@ -29,3 +29,14 @@ The first three averages are per customer. The refund rate is per order, using a
 - **New Customers** joined about two months ago and have ordered only about twice.
 - **Loyal Regulars** order most often, have the longest tenure and have the lowest refund rate.
 - **Big Spenders** spend more than twice as much per order as the other groups and have the highest refund rate.
+
+## 2. Train/test split
+
+Features come from `data/processed/orders_model.csv`. We removed the target, the IDs, the raw date and the text columns that already have numeric versions (`order_id`, `customer_id`, `order_date`, `city`, `membership_level`, `distance_band`). The segment was one-hot encoded into `segment_0`, `segment_1` and `segment_2`, which leaves 36 feature columns.
+
+The split is 80/20, stratified on `refund_requested`, with `random_state=42`.
+
+| Set | Orders | No refund (0) | Refund (1) | Refund share |
+|---|---|---|---|---|
+| Train | 3,200 | 2,858 | 342 | 10.69% |
+| Test | 800 | 715 | 85 | 10.63% |
