@@ -69,3 +69,17 @@ Confusion matrix on the test set (rows = actual, columns = predicted):
 | ROC AUC | 0.7901 |
 
 Logistic regression's recall is only 0.21 because it flags an order only when the refund probability is above 0.5, and few orders cross that line when refunds are this rare.
+
+## 4. Random forest and XGBoost
+
+Both use default settings with `random_state=42`. The random forest uses `oob_score=True`, and XGBoost uses `eval_metric="logloss"`. Cross-validation is 5-fold stratified (`shuffle=True, random_state=42`) on the training set only. The test columns use the 0.5 threshold.
+
+| Model | Accuracy | Precision | Recall | F1 | Test ROC AUC | CV ROC AUC mean | CV ROC AUC std | Train ROC AUC | Overfitting gap (train − CV) |
+|---|---|---|---|---|---|---|---|---|---|
+| Logistic regression | 0.9138 | 0.9000 | 0.2118 | 0.3429 | 0.7901 | 0.7636 | 0.0245 | 0.7867 | 0.0230 |
+| Random forest | 0.9112 | 0.9375 | 0.1765 | 0.2970 | 0.7272 | 0.7337 | 0.0247 | 1.0000 | 0.2663 |
+| XGBoost | 0.9025 | 0.6296 | 0.2000 | 0.3036 | 0.6929 | 0.7169 | 0.0311 | 1.0000 | 0.2831 |
+
+The random forest's out-of-bag score is 0.9028. This is accuracy, so like the baseline it mostly reflects the 89% of orders without a refund.
+
+**Overfitting:** logistic regression has a gap of only 0.02, so it generalises well. Both tree models score a perfect 1.000 on the training data but about 0.72–0.73 in cross-validation, a gap of 0.27–0.28. With default settings, the trees grow until they memorise the training orders, noise included. Task 5 tunes them to reduce this.

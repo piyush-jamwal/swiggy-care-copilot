@@ -14,7 +14,9 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 import pandas as pd
 from sklearn.model_selection import train_test_split
-
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.model_selection import StratifiedKFold, cross_val_score
+from xgboost import XGBClassifier
 from src.segments import MODEL_DATA_PATH
 
 TARGET = "refund_requested"
@@ -68,6 +70,44 @@ def train_logistic(X_train, y_train):
     return model.fit(X_train, y_train)
 
 
+def train_forest(X_train, y_train):
+    """Random forest; oob_score=True also scores each tree on the orders it never saw."""
+    model = RandomForestClassifier(oob_score=True, random_state=42)
+    return model.fit(X_train, y_train)
+
+
+def train_xgboost(X_train, y_train):
+    """Gradient-boosted trees."""
+    model = XGBClassifier(random_state=42, eval_metric="logloss")
+    return model.fit(X_train, y_train)
+
+
+CV = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
+
+
+def cv_roc_auc(model, X_train, y_train):
+    """5-fold stratified cross-validated ROC AUC on the training set."""
+    scores = cross_val_score(model, X_train, y_train, cv=CV, scoring="roc_auc")
+    return scores.mean(), scores.std()
+
+
+def compare_models(models, X_train, y_train, X_test, y_test):
+    """One row per model: test metrics, CV ROC AUC and the overfitting gap."""
+    rows = []
+    for name, model in models.items():
+        train_auc = roc_auc_score(y_train, model.predict_proba(X_train)[:, 1])
+        cv_mean, cv_std = cv_roc_auc(model, X_train, y_train)
+        rows.append({
+            "model": name,
+            **test_metrics(model, X_test, y_test),
+            "cv_roc_auc_mean": cv_mean,
+            "cv_roc_auc_std": cv_std,
+            "train_roc_auc": train_auc,
+            "overfit_gap": train_auc - cv_mean,
+        })
+    return pd.DataFrame(rows).set_index("model")
+
+
 if __name__ == "__main__":
     orders = pd.read_csv(MODEL_DATA_PATH)
     X, y = make_xy(orders)
@@ -79,3 +119,9 @@ if __name__ == "__main__":
     logistic = train_logistic(X_train, y_train)
     print(confusion_matrix(y_test, logistic.predict(X_test)))
     print("logistic", test_metrics(logistic, X_test, y_test))
+
+    forest = train_forest(X_train, y_train)
+    xgboost = train_xgboost(X_train, y_train)
+    print("random forest OOB score:", round(forest.oob_score_, 4))
+    models = {"logistic": logistic, "random_forest": forest, "xgboost": xgboost}
+    print(compare_models(models, X_train, y_train, X_test, y_test).round(4).to_string())
