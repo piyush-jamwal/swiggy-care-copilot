@@ -40,3 +40,32 @@ The split is 80/20, stratified on `refund_requested`, with `random_state=42`.
 |---|---|---|---|---|
 | Train | 3,200 | 2,858 | 342 | 10.69% |
 | Test | 800 | 715 | 85 | 10.63% |
+
+## 3. Baseline and logistic regression
+
+### Baseline: always predict "no refund"
+
+`DummyClassifier(strategy="most_frequent")` on the test set: accuracy 0.8938, precision 0.0, recall 0.0, F1 0.0, ROC AUC 0.5.
+
+Only 10.6% of test orders have a refund, so a model that always predicts "no refund" is right 89.4% of the time while catching none of the 85 refunds (recall 0). Accuracy rewards guessing the common class, so it hides the failure that matters to Swiggy.
+
+### Logistic regression
+
+A pipeline of `StandardScaler` and `LogisticRegression(max_iter=1000)`. Both are fitted on the training set only, so no test data leaks into the scaling.
+
+Confusion matrix on the test set (rows = actual, columns = predicted):
+
+| | Predicted no refund | Predicted refund |
+|---|---|---|
+| **Actual no refund** | 713 (TN) | 2 (FP) |
+| **Actual refund** | 67 (FN) | 18 (TP) |
+
+| Metric | Value |
+|---|---|
+| Accuracy | 0.9138 |
+| Precision | 0.9000 |
+| Recall | 0.2118 |
+| F1 | 0.3429 |
+| ROC AUC | 0.7901 |
+
+Logistic regression's recall is only 0.21 because it flags an order only when the refund probability is above 0.5, and few orders cross that line when refunds are this rare.
