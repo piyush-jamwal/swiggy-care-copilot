@@ -83,3 +83,26 @@ Both use default settings with `random_state=42`. The random forest uses `oob_sc
 The random forest's out-of-bag score is 0.9028. This is accuracy, so like the baseline it mostly reflects the 89% of orders without a refund.
 
 **Overfitting:** logistic regression has a gap of only 0.02, so it generalises well. Both tree models score a perfect 1.000 on the training data but about 0.72–0.73 in cross-validation, a gap of 0.27–0.28. With default settings, the trees grow until they memorise the training orders, noise included. Task 5 tunes them to reduce this.
+
+## 5. Hyperparameter tuning
+
+Both searches use 5-fold stratified cross-validation on the training set and `scoring="roc_auc"`. We chose ROC AUC because refunds are rare, so accuracy would mislead us, and because ROC AUC does not depend on the 0.5 threshold, which we change in task 6.
+
+| | Random forest | XGBoost |
+|---|---|---|
+| Search | `GridSearchCV` (every combination) | `RandomizedSearchCV`, `n_iter=20`, `random_state=42` |
+| Grid | `n_estimators` [100, 300], `max_depth` [3, 5, 8], `min_samples_leaf` [1, 5, 20] | `max_depth` [2, 3, 4, 5], `learning_rate` [0.01, 0.05, 0.1, 0.2], `n_estimators` [100, 200, 400], `subsample` [0.7, 0.85, 1.0], `min_child_weight` [1, 5, 10] |
+| Combinations | 2 × 3 × 3 = 18 (90 fits) | 4 × 4 × 3 × 3 × 3 = 432 possible, 20 tried (100 fits) |
+| `best_params_` | `max_depth=5`, `min_samples_leaf=5`, `n_estimators=100` | `max_depth=3`, `learning_rate=0.01`, `n_estimators=200`, `subsample=0.7`, `min_child_weight=5` |
+| Best CV ROC AUC (mean ± std) | 0.7656 ± 0.0290 | **0.7722 ± 0.0298** |
+| Train ROC AUC | 0.8437 | 0.8213 |
+| Overfitting gap (train − CV) | 0.0781 (was 0.2663) | 0.0491 (was 0.2831) |
+
+Test metrics of each `best_estimator_` (threshold 0.5):
+
+| Model | Accuracy | Precision | Recall | F1 | ROC AUC |
+|---|---|---|---|---|---|
+| Tuned random forest | 0.9125 | 1.0000 | 0.1765 | 0.3000 | 0.7752 |
+| Tuned XGBoost | 0.9138 | 1.0000 | 0.1882 | 0.3168 | 0.7908 |
+
+**Champion: tuned XGBoost.** It has the highest CV ROC AUC (0.7722), above the tuned random forest (0.7656) and untuned logistic regression (0.7636). We chose it by CV score, not test score, so the test set stays a fair final check. Both best settings limit the trees (shallow depth, larger leaves, small learning rate), which cut the overfitting gap to under 0.08.
