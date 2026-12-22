@@ -18,7 +18,11 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.inspection import permutation_importance
 from sklearn.model_selection import StratifiedKFold, cross_val_score
 from xgboost import XGBClassifier
+import joblib
+
 from src.segments import MODEL_DATA_PATH
+
+MODEL_PATHS = {"v1": "models/model_v1.pkl", "v2": "models/model_v2.pkl"}
 from sklearn.model_selection import GridSearchCV, RandomizedSearchCV
 
 TARGET = "refund_requested"
@@ -48,13 +52,17 @@ XGB_SPACE = {
 }
 
 
-def make_xy(orders):
-    """Split the table into features X and target y."""
-    X = orders.drop(columns=DROP_COLS + [TARGET])
+def model_features(orders):
+    """Model input columns. Works with or without the target column."""
+    X = orders.drop(columns=DROP_COLS + [TARGET], errors="ignore")
     for value in [0, 1, 2]:
         X[f"segment_{value}"] = (X["segment"] == value).astype(int)
-    X = X.drop(columns="segment")
-    return X, orders[TARGET]
+    return X.drop(columns="segment")
+
+
+def make_xy(orders):
+    """Split the table into features X and target y."""
+    return model_features(orders), orders[TARGET]
 
 
 def split_data(X, y):
@@ -214,6 +222,27 @@ def importance_table(forest, X_test, y_test, top=10):
     return table.sort_values("impurity", ascending=False).head(top)
 
 
+def fairness_table(model, X_test, y_test, threshold):
+    """Flag rate, recall and precision for Metro vs Tier-2 at one threshold."""
+    pred = (model.predict_proba(X_test)[:, 1] >= threshold).astype(int)
+    tier = X_test["city_tier_Metro"].map({1: "Metro", 0: "Tier-2"})
+    rows = []
+    for name in ["Metro", "Tier-2"]:
+        mask = tier == name
+        rows.append({
+            "city_tier": name,
+            "orders": int(mask.sum()),
+            "refunds": int(y_test[mask].sum()),
+            "flagged_share": pred[mask].mean(),
+            "recall": recall_score(y_test[mask], pred[mask]),
+            "precision": precision_score(y_test[mask], pred[mask], zero_division=0),
+        })
+    table = pd.DataFrame(rows).set_index("city_tier")
+    rates = ["flagged_share", "recall", "precision"]
+    table.loc["abs_gap", rates] = (table.loc["Metro", rates] - table.loc["Tier-2", rates]).abs()
+    return table
+
+
 if __name__ == "__main__":
     orders = pd.read_csv(MODEL_DATA_PATH)
     X, y = make_xy(orders)
@@ -248,3 +277,12 @@ if __name__ == "__main__":
     best_forest = forest_search.best_estimator_
     print("tuned forest OOB score:", round(best_forest.oob_score_, 4))
     print(importance_table(best_forest, X_test, y_test).round(4).to_string())
+
+    from src.predict import RISK_THRESHOLD  # imported here: predict.py imports this file
+
+    print(fairness_table(champion, X_test, y_test, RISK_THRESHOLD).round(4).to_string())
+
+    # v1 = best untuned model by CV (logistic regression), v2 = champion
+    joblib.dump(logistic, MODEL_PATHS["v1"])
+    joblib.dump(champion, MODEL_PATHS["v2"])
+    print("saved", MODEL_PATHS)

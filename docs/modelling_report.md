@@ -157,3 +157,33 @@ Top 10 features by impurity importance, with permutation importance on the test 
 **No real signal:** `delivery_distance_km`, `order_hour`, `promised_eta_min`, `value_per_item` and `order_value_inr` have permutation importance at or below zero, so shuffling them does not hurt test ROC AUC. `customer_tenure_days` (0.0015) is barely above zero. Their impurity importance comes from the trees splitting on many-valued numeric columns, not from real predictive power.
 
 **Business sense:** refunds are driven by late delivery (`delay_min`, `delay_ratio`, `actual_delivery_min`) and poor food quality (`restaurant_rating`), which matches what customers complain about. How far, how expensive or when the order was placed matters little once we know whether it arrived late.
+
+## 8. Fairness: Metro vs Tier-2
+
+Champion (tuned XGBoost) on the test set at `RISK_THRESHOLD = 0.2`.
+
+| City tier | Test orders | Refunds | Share flagged risky | Recall | Precision |
+|---|---|---|---|---|---|
+| Metro | 634 | 67 | 0.1104 (70 orders) | 0.4328 (29 of 67) | 0.4143 (29 of 70) |
+| Tier-2 | 166 | 18 | 0.1747 (29 orders) | 0.5000 (9 of 18) | 0.3103 (9 of 29) |
+| **Absolute gap** | | | **0.0643** | **0.0672** | **0.1039** |
+
+Both tiers have almost the same refund rate in the test set (10.6% Metro, 10.8% Tier-2), yet Tier-2 orders are flagged more often (17.5% vs 11.0%) and those flags are less often right (precision 0.31 vs 0.41). Tier-2 customers therefore receive proportionally more false alarms: 20 of 166 orders, against 41 of 634 in Metro.
+
+**Is it acceptable?** For now, yes, with care. A flag only triggers an extra support check, so the harm of a false alarm is small, and Tier-2 recall is slightly higher, so Tier-2 refunds are not neglected. It would not be acceptable if flags were used to delay or refuse refunds, because Tier-2 customers would be wrongly penalised more often.
+
+**Mitigation:** choose a separate threshold for each tier on validation data (for example, slightly higher for Tier-2) so that the share flagged and precision are similar across tiers, then re-check the gaps on new data.
+
+**Sample size:** Tier-2 has only 166 test orders and 18 refunds, so one more caught refund moves its recall by 0.056. These gaps are indicative only and need more data to confirm.
+
+## 9. Saved models and prediction
+
+- `models/model_v1.pkl`: the best untuned model by CV ROC AUC, logistic regression (0.7636).
+- `models/model_v2.pkl`: the champion, tuned XGBoost (0.7722).
+- Both are listed in `models/model_registry.md`.
+
+`src/predict.py` provides:
+
+- `load_model("v1" | "v2")`
+- `predict_one(order_dict)`: takes one cleaned order (the columns of `orders_clean.csv`, including `customer_id`, without `refund_requested`), builds features with the Part A `build_features`, looks up the segment in `data/processed/customer_segments.csv` (new customers are assigned by `models/segmenter.pkl`), and returns the refund probability.
+- `predict_batch(input_csv, output_csv)`: does the same for every row of a CSV and saves `order_id`, `refund_probability` and `risky` (probability ≥ `RISK_THRESHOLD`).
